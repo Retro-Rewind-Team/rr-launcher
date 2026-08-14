@@ -54,6 +54,8 @@
 #include "pad.h"
 #include "crash.h"
 #include "ephfile.h"
+#include "upnp.h"
+#include <wiisocket.h>
 
 /* 100ms */
 #define DISKCHECK_DELAY 100000
@@ -70,6 +72,13 @@ int main(int argc, char **argv)
     RRC_ASSERTEQ(IOS_ReloadIOS(37), 0, "Failed to reload IOS");
 
     rrc_shutdown_register_callbacks();
+    
+    bool loaded_from_rr = rrc_launched_from_rr();
+
+if (loaded_from_rr)
+{
+    wiisocket_init();
+}
 
     // We reserve ~1MB of MEM1 upfront for the runtime-ext dol.
     u32 mem1_hi = RRC_RUNTIME_EXT_DOL_SAFE_START;
@@ -234,7 +243,6 @@ int main(int argc, char **argv)
     rrc_dbg_printf("FST offset: %d\n", data_header->fst_offset << 2);
     rrc_dbg_printf("FST size: %d\n", data_header->fst_size << 2);
 
-    bool loaded_from_rr = rrc_launched_from_rr();
     // Check for updates if the user enabled that setting. Skip if we loaded from the game since this will have already ran.
     if (stored_settings.auto_update && !loaded_from_rr && !crashed)
     {
@@ -301,7 +309,16 @@ interrupt_loop_end:
 
     rrc_con_clear(true);
 
+    uint16_t upnp_port = 0;
+    bool upnp_ok = rr_upnp_prepare_mkwii_mapping(&upnp_port);
+    (void)upnp_port;
+
     rrc_con_update("Initialise DVD: Read Game DOL", 25);
+    rrc_con_cursor_seek_to(rrc_con_get_rows() - 2, RRC_CON_EDGE_PAD);
+    printf("UPnP: %s%s%s",
+           upnp_ok ? RRC_CON_ANSI_FG_BRIGHT_GREEN : RRC_CON_ANSI_FG_BRIGHT_RED,
+           upnp_ok ? "SUCCESS" : "FAILED",
+           RRC_CON_ANSI_CLR);
 
     // read dol
     struct rrc_dol *dol = (struct rrc_dol *)0x80901000;

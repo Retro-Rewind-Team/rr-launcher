@@ -33,6 +33,9 @@
 #include <mxml.h>
 #include <gccore.h>
 #include "pad.h"
+#include "nat_test.h"
+#include "private_port.h"
+#include "upnp.h"
 
 enum settings_entry_type
 {
@@ -72,7 +75,7 @@ struct settings_entry
 static char *launch_label = "Launch Game";
 
 static char *save_label = "Save changes";
-static char *changes_saved_status = RRC_CON_ANSI_FG_GREEN "Changes saved." RRC_CON_ANSI_CLR;
+static char *changes_saved_status = RRC_CON_ANSI_FG_BRIGHT_GREEN "Changes saved." RRC_CON_ANSI_CLR;
 static char *changes_not_saved_status = RRC_CON_ANSI_BG_BRIGHT_RED "Error saving changes." RRC_CON_ANSI_CLR;
 
 static char *my_stuff_label = "My Stuff";
@@ -82,6 +85,8 @@ static char *autoupdate_label = "Automatic updates";
 static char *perform_updates_label = "Perform updates";
 
 static char *manage_channel_installation_label = "Manage channel installation";
+
+static char *extras_label = "Extras";
 
 static char *exit_label = "Exit Channel";
 
@@ -155,6 +160,388 @@ static bool prompt_save_unsaved_changes(void *xfb, const struct settings_entry *
     mxmlDelete(xml_top);    \
     fclose(xml_file);
 
+
+static void rrc_extras_display(void *xfb)
+{
+    const char *entries[] = {
+        "Perform NAT Test",
+        "Ping Test",
+        "UPnP Status",
+        "Back"
+    };
+    const int entry_count = sizeof(entries) / sizeof(entries[0]);
+    int selected_idx = 0;
+
+    while (1)
+    {
+        rrc_shutdown_check();
+        rrc_con_clear(true);
+
+        for (int row = 0; row < rrc_con_get_rows(); row++)
+            rrc_con_clear_line(row);
+
+        rrc_con_cursor_seek_to(0, 0);
+
+        printf("Extras\n\n");
+
+        for (int i = 0; i < entry_count; i++)
+        {
+            if (i == selected_idx)
+            {
+                printf(RRC_CON_ANSI_FG_BRIGHT_WHITE);
+                printf(cursor_icon);
+            }
+            else
+            {
+                for (size_t j = 0; j < strlen(cursor_icon); j++)
+                    putc(' ', stdout);
+            }
+
+            printf("%s", entries[i]);
+            printf(RRC_CON_ANSI_CLR);
+            printf("\n");
+        }
+
+        printf("\n");
+        rrc_con_cursor_seek_to(rrc_con_get_rows() - 2, strlen(cursor_icon));
+        printf("Use the D-Pad to navigate.");
+
+        while (1)
+        {
+            struct pad_state pad = rrc_pad_buttons();
+
+            if (rrc_pad_home_pressed(pad) || rrc_pad_b_pressed(pad))
+                return;
+
+            if (rrc_pad_down_pressed(pad))
+            {
+                selected_idx = (selected_idx + 1) % entry_count;
+                break;
+            }
+
+            if (rrc_pad_up_pressed(pad))
+            {
+                selected_idx = (selected_idx + entry_count - 1) % entry_count;
+                break;
+            }
+
+            if (rrc_pad_a_pressed(pad))
+            {
+                if (selected_idx == 3)
+                    return;
+
+                if (selected_idx == 2)
+                {
+                    uint16_t private_port = 0;
+                    bool upnp_ok =
+                        rr_upnp_prepare_mkwii_mapping(&private_port);
+
+                    rrc_con_clear(true);
+
+                    for (int row = 0;
+                         row < rrc_con_get_rows();
+                         row++)
+                    {
+                        rrc_con_clear_line(row);
+                    }
+
+                    rrc_con_cursor_seek_to(0, 25);
+
+printf("UPnP Status\n\n");
+
+if (upnp_ok)
+{
+    printf("Private Port: %u\n", (unsigned)private_port);
+}
+else
+{
+    printf("Private Port: unavailable\n");
+    printf("Note: Private port might be unavailable because UPnP failed.\n");
+}
+
+printf("UPnP: %s%s%s\n",
+       upnp_ok ? RRC_CON_ANSI_FG_BRIGHT_GREEN : RRC_CON_ANSI_FG_BRIGHT_RED,
+       upnp_ok ? "SUCCESS" : "FAILED",
+       RRC_CON_ANSI_CLR);
+
+                    while (1)
+                    {
+                        struct pad_state result_pad =
+                            rrc_pad_buttons();
+
+                        if (rrc_pad_home_pressed(result_pad) ||
+                            rrc_pad_a_pressed(result_pad) ||
+                            rrc_pad_b_pressed(result_pad))
+                            break;
+
+                        rrc_shutdown_check();
+                        usleep(RRC_WPAD_LOOP_TIMEOUT);
+                    }
+
+                    break;
+                }
+
+                if (selected_idx == 1)
+                {
+                    rr_ping_result_t ping_result;
+                    bool test_ok = rr_ping_test_run(&ping_result);
+
+                    rrc_con_clear(true);
+
+                    for (int row = 0; row < rrc_con_get_rows(); row++)
+                        rrc_con_clear_line(row);
+
+                    rrc_con_cursor_seek_to(0, 28);
+                    printf("Ping Test\n\n");
+
+                    if (!test_ok)
+                    {
+                        printf("STUN Anycast (Google)\n");
+                        printf("No response received.\n");
+                    }
+                    else
+                    {
+                        printf("STUN Anycast (Google)\n");
+                        printf("stun-anycast.l.google.com:19302\n\n");
+                        printf("  Min              %u ms\n", ping_result.min_ms);
+                        printf("  Average          %u ms\n", ping_result.avg_ms);
+                        printf("  Max              %u ms\n", ping_result.max_ms);
+                    }
+
+                    while (1)
+                    {
+                        struct pad_state result_pad = rrc_pad_buttons();
+
+                        if (rrc_pad_home_pressed(result_pad) ||
+                            rrc_pad_a_pressed(result_pad) ||
+                            rrc_pad_b_pressed(result_pad))
+                            break;
+
+                        rrc_shutdown_check();
+                        usleep(RRC_WPAD_LOOP_TIMEOUT);
+                    }
+
+                    break;
+                }
+
+                rr_nat_result_t nat_result;
+                bool test_ok = rr_nat_test_run(&nat_result);
+
+                rrc_con_clear(true);
+
+                for (int row = 0; row < rrc_con_get_rows(); row++)
+                    rrc_con_clear_line(row);
+
+                rrc_con_cursor_seek_to(0, 0);
+
+                if (!test_ok)
+                {
+                    char *lines[] = {
+                        "NAT Test",
+                        "",
+                        "The NAT test could not be completed."
+                    };
+                    rrc_prompt_1_option(xfb, lines, 3, "OK");
+                    break;
+                }
+
+                char ip_1and1[16] = "Unavailable";
+                char ip_telekom[16] = "Unavailable";
+
+                if (nat_result.stun_1and1)
+                {
+                    snprintf(ip_1and1, sizeof(ip_1and1),
+                             "%u.%u.%u.%u",
+                             (unsigned)((nat_result.public_ip_1and1 >> 24) & 0xff),
+                             (unsigned)((nat_result.public_ip_1and1 >> 16) & 0xff),
+                             (unsigned)((nat_result.public_ip_1and1 >> 8) & 0xff),
+                             (unsigned)(nat_result.public_ip_1and1 & 0xff));
+                }
+
+                if (nat_result.stun_telekom)
+                {
+                    snprintf(ip_telekom, sizeof(ip_telekom),
+                             "%u.%u.%u.%u",
+                             (unsigned)((nat_result.public_ip_telekom >> 24) & 0xff),
+                             (unsigned)((nat_result.public_ip_telekom >> 16) & 0xff),
+                             (unsigned)((nat_result.public_ip_telekom >> 8) & 0xff),
+                             (unsigned)(nat_result.public_ip_telekom & 0xff));
+                }
+
+                rrc_con_cursor_seek_to(0, 25);
+                printf("Perform NAT Test\n\n");
+                uint16_t private_port = 0;
+                bool private_port_ok =
+                    rr_get_mkwii_private_port(&private_port);
+                if (private_port_ok)
+                printf("Using local UDP port: %u\n",
+                (unsigned)private_port);
+                else
+                printf("Using local UDP port: FAILED\n");
+                
+                printf("STUN Telekom   %s%s%s\n",
+       nat_result.stun_telekom ? RRC_CON_ANSI_FG_BRIGHT_GREEN : RRC_CON_ANSI_FG_BRIGHT_RED,
+       nat_result.stun_telekom ? "PASS" : "FAIL",
+       RRC_CON_ANSI_CLR);
+
+            if (nat_result.stun_telekom)
+            {
+                printf("  Public IP:   %s\n", ip_telekom);
+                printf("  Public Port: %u\n",
+                       nat_result.public_port_telekom);
+            }
+
+            printf("\n");
+
+            printf("STUN 1&1       %s%s%s\n",
+       nat_result.stun_1and1 ? RRC_CON_ANSI_FG_BRIGHT_GREEN : RRC_CON_ANSI_FG_BRIGHT_RED,
+       nat_result.stun_1and1 ? "PASS" : "FAIL",
+       RRC_CON_ANSI_CLR);
+
+            if (nat_result.stun_1and1)
+            {
+                printf("  Public IP:   %s\n", ip_1and1);
+                printf("  Public Port: %u\n",
+                       nat_result.public_port_1and1);
+            }
+
+            printf("\n");
+
+            printf("NAT Test       %s%s%s\n",
+       (nat_result.stun_1and1 && nat_result.stun_telekom)
+           ? RRC_CON_ANSI_FG_BRIGHT_GREEN
+           : RRC_CON_ANSI_FG_BRIGHT_RED,
+       (nat_result.stun_1and1 && nat_result.stun_telekom)
+           ? "SUCCESS"
+           : "FAILED",
+       RRC_CON_ANSI_CLR);
+
+            printf("  NAT Type           ");
+
+            switch (nat_result.nat_type)
+            {
+                case RR_NAT_ENDPOINT_INDEPENDENT:
+                    if (nat_result.nat_filter_type ==
+                        RR_NAT_FILTER_ENDPOINT_INDEPENDENT)
+                        printf("Full Cone\n");
+                    else if (nat_result.nat_filter_type ==
+                             RR_NAT_FILTER_ADDRESS_DEPENDENT)
+                        printf("Restricted Cone\n");
+                    else if (nat_result.nat_filter_type ==
+                             RR_NAT_FILTER_ADDRESS_PORT_DEPENDENT)
+                        printf("Port Restricted Cone\n");
+                    else
+                        printf("Endpoint-Independent\n");
+                    break;
+
+                case RR_NAT_SYMMETRIC:
+                    printf("Symmetric\n");
+                    break;
+
+                default:
+                    printf("Unknown\n");
+                    break;
+            }
+
+            printf("  NAT Mapping        ");
+
+            switch (nat_result.nat_type)
+            {
+                case RR_NAT_ENDPOINT_INDEPENDENT:
+                    printf("Endpoint-Independent\n");
+                    break;
+
+                case RR_NAT_SYMMETRIC:
+                    printf("Symmetric\n");
+                    break;
+
+                default:
+                    printf("Unknown\n");
+                    break;
+            }
+
+            printf("  NAT Filtering      ");
+
+            switch (nat_result.nat_filter_type)
+            {
+                case RR_NAT_FILTER_ENDPOINT_INDEPENDENT:
+                    printf("Endpoint-Independent\n");
+                    break;
+
+                case RR_NAT_FILTER_ADDRESS_DEPENDENT:
+                    printf("Address-Dependent\n");
+                    break;
+
+                case RR_NAT_FILTER_ADDRESS_PORT_DEPENDENT:
+                    printf("Port-Restricted\n");
+                    break;
+
+                default:
+                    printf("Unknown\n");
+                    break;
+            }
+
+printf("  UDP outbound       %s%s%s\n",
+       nat_result.udp_outbound ? RRC_CON_ANSI_FG_BRIGHT_GREEN : RRC_CON_ANSI_FG_BRIGHT_RED,
+       nat_result.udp_outbound ? "PASS" : "FAIL",
+       RRC_CON_ANSI_CLR);
+
+printf("  UDP inbound        %s%s%s\n",
+       nat_result.udp_inbound ? RRC_CON_ANSI_FG_BRIGHT_GREEN : RRC_CON_ANSI_FG_BRIGHT_RED,
+       nat_result.udp_inbound ? "PASS" : "UNKNOWN",
+       RRC_CON_ANSI_CLR);
+
+            printf("  P2P compatibility  ");
+
+switch (nat_result.p2p_compatibility)
+{
+    case RR_P2P_COMPATIBILITY_GOOD:
+        printf("%sGOOD%s\n",
+               RRC_CON_ANSI_FG_BRIGHT_GREEN,
+               RRC_CON_ANSI_CLR);
+        break;
+
+    case RR_P2P_COMPATIBILITY_FAIR:
+        printf("%sFAIR%s\n",
+               RRC_CON_ANSI_FG_BRIGHT_YELLOW,
+               RRC_CON_ANSI_CLR);
+        break;
+
+    case RR_P2P_COMPATIBILITY_BAD:
+        printf("%sBAD%s\n",
+               RRC_CON_ANSI_FG_BRIGHT_RED,
+               RRC_CON_ANSI_CLR);
+        break;
+
+    default:
+        printf("%sUNKNOWN%s\n",
+               RRC_CON_ANSI_FG_BRIGHT_RED,
+               RRC_CON_ANSI_CLR);
+        break;
+}
+
+                while (1)
+                {
+                    struct pad_state result_pad = rrc_pad_buttons();
+
+                    if (rrc_pad_home_pressed(result_pad) ||
+                        rrc_pad_a_pressed(result_pad) ||
+                        rrc_pad_b_pressed(result_pad))
+                        break;
+
+                    rrc_shutdown_check();
+                    usleep(RRC_WPAD_LOOP_TIMEOUT);
+                }
+
+                break;
+            }
+
+            rrc_shutdown_check();
+            usleep(RRC_WPAD_LOOP_TIMEOUT);
+        }
+    }
+}
+
 enum rrc_settings_result rrc_settings_display(void *xfb, struct rrc_settingsfile *stored_settings, struct rrc_result *result)
 {
     *result = rrc_result_success;
@@ -198,6 +585,7 @@ enum rrc_settings_result rrc_settings_display(void *xfb, struct rrc_settingsfile
         {.type = ENTRY_TYPE_BUTTON, .label = launch_label},
         {.type = ENTRY_TYPE_BUTTON, .label = perform_updates_label, .margin_top = 1},
         {.type = ENTRY_TYPE_BUTTON, .label = manage_channel_installation_label, .margin_top = 1},
+        {.type = ENTRY_TYPE_BUTTON, .label = extras_label, .margin_top = 1},
         {.type = ENTRY_TYPE_SELECT,
          .label = my_stuff_label,
          .options = my_stuff_options,
@@ -416,7 +804,7 @@ enum rrc_settings_result rrc_settings_display(void *xfb, struct rrc_settingsfile
                 else if (entry->label == save_label)
                 {
                     // We'll set a status message in either ok/err case, so set up the position here.
-                    status_message_row = 11;
+                    status_message_row = 13;
                     status_message_col = strlen(cursor_icon) + strlen(save_label) + 3;
 
                     struct rrc_result res = rrc_settingsfile_store(stored_settings);
@@ -483,6 +871,12 @@ enum rrc_settings_result rrc_settings_display(void *xfb, struct rrc_settingsfile
                     status_message_row = 5;
                     status_message_col = strlen(cursor_icon) + strlen(manage_channel_installation_label) + 3;
 
+                    break;
+                }
+                else if (entry->label == extras_label)
+                {
+                    rrc_extras_display(xfb);
+                    rrc_con_clear(true);
                     break;
                 }
                 else if (entry->label == exit_label)
