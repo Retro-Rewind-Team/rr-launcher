@@ -129,7 +129,7 @@ static bool rr_stun_send_request(int sock, const struct sockaddr_in *dst,
     if (sendto(sock, req, 20 + attr_len, 0,
                (const struct sockaddr *)dst, sizeof(*dst)) < 0)
         return false;
-{
+for (;;) {
         fd_set readfds;
         FD_ZERO(&readfds);
         FD_SET(sock, &readfds);

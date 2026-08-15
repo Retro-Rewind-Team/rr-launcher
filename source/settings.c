@@ -245,7 +245,7 @@ static void rrc_extras_display(void *xfb)
                         rrc_con_clear_line(row);
                     }
 
-                    rrc_con_cursor_seek_to(0, 0);
+                    rrc_con_cursor_seek_to(0, 26);
 
 printf("UPnP Status\n\n");
 
