@@ -55,6 +55,7 @@
 #include "crash.h"
 #include "ephfile.h"
 #include "upnp.h"
+#include "server_status.h"
 
 /* 100ms */
 #define DISKCHECK_DELAY 100000
@@ -257,6 +258,12 @@ int main(int argc, char **argv)
         }
     }
 
+    /*
+     * Fetch the server status once during startup. The result is cached
+     * and reused by the Extras -> Server Status screen.
+     */
+    rr_server_status_fetch();
+
 #define INTERRUPT_TIME 5000000 /* 5 seconds */
     rrc_con_clear(true);
 
@@ -307,12 +314,24 @@ interrupt_loop_end:
     bool upnp_ok = rr_upnp_prepare_mkwii_mapping(&upnp_port);
     (void)upnp_port;
 
+    // Receive the current server status.
+    bool server_status_ok = rr_server_status_fetch();
+    bool received_server_message =
+    server_status_ok && rr_server_status_has_alert();
+
     rrc_con_update("Initialise DVD: Read Game DOL", 25);
     rrc_con_cursor_seek_to(rrc_con_get_rows() - 2, RRC_CON_EDGE_PAD);
+
     printf("UPnP: %s%s%s",
            upnp_ok ? RRC_CON_ANSI_FG_BRIGHT_GREEN : RRC_CON_ANSI_FG_BRIGHT_RED,
            upnp_ok ? "SUCCESS" : "FAILED",
            RRC_CON_ANSI_CLR);
+
+    if (received_server_message)
+    {
+        printf("\n Received server message");
+        printf("\n You can find it in Extras.");
+    }
            // colorful UPnP indicator
 
     // read dol

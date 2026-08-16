@@ -36,6 +36,7 @@
 #include "nat_test.h"
 #include "private_port.h"
 #include "upnp.h"
+#include "server_status.h"
 
 enum settings_entry_type
 {
@@ -167,6 +168,7 @@ static void rrc_extras_display(void *xfb)
         "Perform NAT Test",
         "Ping Test",
         "UPnP Status",
+        "Server Status",
         "Back"
     };
     const int entry_count = sizeof(entries) / sizeof(entries[0]);
@@ -197,9 +199,18 @@ static void rrc_extras_display(void *xfb)
                     putc(' ', stdout);
             }
 
+            if (i == 3 && rr_server_status_has_alert())
+            {
+            printf("%sServer Status (1)%s",
+            rr_server_status_alert_color(),
+            RRC_CON_ANSI_CLR);
+            }
+            else
+            {
             printf("%s", entries[i]);
-            printf(RRC_CON_ANSI_CLR);
-            printf("\n");
+            }
+
+printf("\n");
         }
 
         printf("\n");
@@ -227,8 +238,14 @@ static void rrc_extras_display(void *xfb)
 
             if (rrc_pad_a_pressed(pad))
             {
-                if (selected_idx == 3)
+                if (selected_idx == 4)
                     return;
+
+                if (selected_idx == 3)
+                {
+                    rr_server_status_test();
+                    break;
+                }
 
                 if (selected_idx == 2)
                 {
@@ -676,11 +693,21 @@ enum rrc_settings_result rrc_settings_display(void *xfb, struct rrc_settingsfile
                 }
             }
 
-            printf("%s  ", entry->label);
+            if (entry->label == extras_label && rr_server_status_has_alert())
+            {
+                printf("%sExtras (1)%s  ",
+                       rr_server_status_alert_color(),
+                       RRC_CON_ANSI_CLR);
+            }
+            else
+            {
+                printf("%s  ", entry->label);
+            }
 
             if (entry->type == ENTRY_TYPE_SELECT)
             {
                 int label_len = strlen(entry->label);
+
                 if (label_len < max_label_len)
                 {
                     for (int i = 0; i < max_label_len - label_len; i++)
@@ -708,7 +735,6 @@ enum rrc_settings_result rrc_settings_display(void *xfb, struct rrc_settingsfile
                 }
             }
 
-            // end
             printf(RRC_CON_ANSI_CLR);
             row++;
         }
