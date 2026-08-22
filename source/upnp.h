@@ -2,6 +2,7 @@
 #define RR_UPNP_H
 #include <stdint.h>
 #include <stdbool.h>
+#include "upnp_error_codes.h"
 
 typedef struct {
     char location[256];
@@ -19,4 +20,7 @@ bool rr_upnp_add_udp_mapping(const rr_upnp_device_t *device, uint16_t external_p
 bool rr_upnp_delete_udp_mapping(const rr_upnp_device_t *device, uint16_t external_port,
                                 uint16_t internal_port);
 bool rr_upnp_prepare_mkwii_mapping(uint16_t *port_out);
+
+/* Most recent UPnP diagnostic. Code 0 means no router SOAP error code. */
+const rr_upnp_error_info_t *rr_upnp_last_error(void);
 #endif

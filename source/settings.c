@@ -281,6 +281,34 @@ printf("UPnP: %s%s%s\n",
        upnp_ok ? "SUCCESS" : "FAILED",
        RRC_CON_ANSI_CLR);
 
+if (!upnp_ok)
+{
+    const rr_upnp_error_info_t *upnp_error = rr_upnp_last_error();
+
+    printf("\n");
+
+    if (upnp_error && upnp_error->code > 0)
+    {
+        printf("Error Code: %d\n", upnp_error->code);
+        printf("Error: %s%s%s\n",
+               RRC_CON_ANSI_FG_BRIGHT_YELLOW,
+               upnp_error->name,
+               RRC_CON_ANSI_CLR);
+        printf("\n%s\n", upnp_error->description);
+        printf("\nSolution:\n%s\n", upnp_error->solution);
+    }
+    else
+    {
+        printf("No router error code was returned.\n");
+
+        if (upnp_error && upnp_error->description[0])
+            printf("%s\n", upnp_error->description);
+
+        if (upnp_error && upnp_error->solution[0])
+            printf("\nSolution:\n%s\n", upnp_error->solution);
+    }
+}
+
                     while (1)
                     {
                         struct pad_state result_pad =

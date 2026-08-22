@@ -16,6 +16,67 @@
 #define SSDP_PORT 1900
 #define UPNP_BUF 8192
 
+static rr_upnp_error_info_t rr_upnp_last_error_info;
+
+static void rr_upnp_clear_last_error(void)
+{
+    memset(&rr_upnp_last_error_info, 0, sizeof(rr_upnp_last_error_info));
+}
+
+static void rr_upnp_set_no_device_error(const char *description,
+                                        const char *solution)
+{
+    memset(&rr_upnp_last_error_info, 0, sizeof(rr_upnp_last_error_info));
+    snprintf(rr_upnp_last_error_info.name,
+             sizeof(rr_upnp_last_error_info.name),
+             "No UPnP error code");
+    snprintf(rr_upnp_last_error_info.description,
+             sizeof(rr_upnp_last_error_info.description),
+             "%s",
+             description ? description : "No UPnP device error was returned.");
+    snprintf(rr_upnp_last_error_info.solution,
+             sizeof(rr_upnp_last_error_info.solution),
+             "%s",
+             solution ? solution : "Check the router connection and UPnP status.");
+}
+
+static bool rr_upnp_extract_soap_error(const char *response,
+                                        rr_upnp_error_info_t *error_info)
+{
+    if (!response || !error_info)
+        return false;
+
+    const char *tag = strstr(response, "<errorCode>");
+
+    if (!tag)
+        tag = strstr(response, "<m:errorCode>");
+
+    if (!tag)
+        return false;
+
+    const char *value = strchr(tag, '>');
+
+    if (!value)
+        return false;
+
+    ++value;
+
+    char *endptr = NULL;
+    long code = strtol(value, &endptr, 10);
+
+    if (endptr == value || code < 0 || code > 9999)
+        return false;
+
+    rr_upnp_error_lookup((int)code, error_info);
+    return true;
+}
+
+const rr_upnp_error_info_t *rr_upnp_last_error(void)
+{
+    return &rr_upnp_last_error_info;
+}
+
+
 static bool rr_parse_location_url(const char *url, char *host, size_t host_sz,
                                   uint16_t *port, const char **path)
 {
@@ -298,8 +359,25 @@ bool rr_upnp_add_udp_mapping(const rr_upnp_device_t *device, uint16_t external_p
                              uint16_t internal_port, const char *description,
                              uint32_t lease_seconds)
 {
-    if (!device || !device->valid || !description) return false;
-    char client[32]; if (!rr_local_ipv4(client, sizeof(client))) return false;
+    rr_upnp_clear_last_error();
+
+    if (!device || !device->valid || !description)
+    {
+        rr_upnp_set_no_device_error(
+            "The UPnP device information is invalid.",
+            "Run discovery again and check that the router exposes UPnP IGD.");
+        return false;
+    }
+
+    char client[32];
+
+    if (!rr_local_ipv4(client, sizeof(client)))
+    {
+        rr_upnp_set_no_device_error(
+            "The launcher's local IPv4 address could not be determined.",
+            "Check the Wii's network connection.");
+        return false;
+    }
     char body[2048];
     snprintf(body, sizeof(body),
         "<?xml version=\"1.0\"?>"
@@ -313,13 +391,32 @@ bool rr_upnp_add_udp_mapping(const rr_upnp_device_t *device, uint16_t external_p
         device->service_type, (unsigned)external_port, (unsigned)internal_port,
         client, description, (unsigned)lease_seconds);
     char response[UPNP_BUF];
-    if (!rr_upnp_soap(device, "AddPortMapping", body, response, sizeof(response))) return false;
-    return strstr(response, " 200 ") != NULL || strstr(response, "HTTP/1.1 200") != NULL;
+
+    if (!rr_upnp_soap(device, "AddPortMapping", body, response, sizeof(response)))
+    {
+        rr_upnp_set_no_device_error(
+            "The router did not return a valid UPnP response.",
+            "Check that UPnP is enabled and that the router is reachable.");
+        return false;
+    }
+
+    if (strstr(response, " 200 ") != NULL ||
+        strstr(response, "HTTP/1.1 200") != NULL)
+        return true;
+
+    if (!rr_upnp_extract_soap_error(response, &rr_upnp_last_error_info))
+        rr_upnp_set_no_device_error(
+            "The router rejected the UPnP request without a readable SOAP error code.",
+            "Check the router's UPnP settings and system log.");
+
+    return false;
 }
 
 bool rr_upnp_delete_udp_mapping(const rr_upnp_device_t *device, uint16_t external_port,
                                 uint16_t internal_port)
 {
+    rr_upnp_clear_last_error();
+
     (void)internal_port;
     if (!device || !device->valid) return false;
     char body[1024];
@@ -330,19 +427,65 @@ bool rr_upnp_delete_udp_mapping(const rr_upnp_device_t *device, uint16_t externa
         "<NewRemoteHost></NewRemoteHost><NewExternalPort>%u</NewExternalPort><NewProtocol>UDP</NewProtocol>"
         "</u:DeletePortMapping></s:Body></s:Envelope>", device->service_type, (unsigned)external_port);
     char response[UPNP_BUF];
-    if (!rr_upnp_soap(device, "DeletePortMapping", body, response, sizeof(response))) return false;
-    return strstr(response, " 200 ") != NULL || strstr(response, "HTTP/1.1 200") != NULL;
+
+    if (!rr_upnp_soap(device, "DeletePortMapping", body, response, sizeof(response)))
+    {
+        rr_upnp_set_no_device_error(
+            "The router did not return a valid UPnP response.",
+            "Check that UPnP is enabled and that the router is reachable.");
+        return false;
+    }
+
+    if (strstr(response, " 200 ") != NULL ||
+        strstr(response, "HTTP/1.1 200") != NULL)
+        return true;
+
+    if (!rr_upnp_extract_soap_error(response, &rr_upnp_last_error_info))
+        rr_upnp_set_no_device_error(
+            "The router rejected the UPnP delete request without a readable SOAP error code.",
+            "Check the router's UPnP settings and system log.");
+
+    return false;
 }
 
 bool rr_upnp_prepare_mkwii_mapping(uint16_t *port_out)
 {
-    if (!port_out) return false;
+    rr_upnp_clear_last_error();
+
+    if (!port_out)
+    {
+        rr_upnp_set_no_device_error(
+            "The UPnP output parameter is invalid.",
+            "This is an internal launcher error.");
+        return false;
+    }
+
     *port_out = 0;
+
     uint16_t port;
-    if (!rr_get_mkwii_private_port(&port)) return false;
+
+    if (!rr_get_mkwii_private_port(&port))
+    {
+        rr_upnp_set_no_device_error(
+            "The local Mario Kart Wii UDP port could not be determined.",
+            "Check the local network configuration.");
+        return false;
+    }
+
     rr_upnp_device_t device;
-    if (!rr_upnp_discover(&device, 3000) || !device.valid) return false;
-    if (!rr_upnp_add_udp_mapping(&device, port, port, "Retro Rewind Launcher", 0)) return false;
+
+    if (!rr_upnp_discover(&device, 3000) || !device.valid)
+    {
+        rr_upnp_set_no_device_error(
+            "No compatible UPnP Internet Gateway Device was discovered.",
+            "Enable UPnP on the router and make sure the Wii is on the same LAN.");
+        return false;
+    }
+
+    if (!rr_upnp_add_udp_mapping(
+            &device, port, port, "Retro Rewind Launcher", 43200))
+        return false;
+
     *port_out = port;
     return true;
 }
