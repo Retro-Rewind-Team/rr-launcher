@@ -36,6 +36,7 @@
 #include "nat_test.h"
 #include "private_port.h"
 #include "upnp.h"
+#include "port_mapping.h"
 #include "server_status.h"
 
 enum settings_entry_type
@@ -77,6 +78,37 @@ static char *launch_label = "Launch Game";
 
 static char *save_label = "Save changes";
 static char *changes_saved_status = RRC_CON_ANSI_FG_BRIGHT_GREEN "Changes saved." RRC_CON_ANSI_CLR;
+
+static void format_duration(uint32_t seconds, char *buf, size_t buf_size)
+{
+    if (!buf || buf_size == 0)
+        return;
+
+    if (seconds >= 3600)
+    {
+        uint32_t hours = seconds / 3600;
+        uint32_t minutes = (seconds % 3600) / 60;
+        if (minutes != 0)
+            snprintf(buf, buf_size, "%u h %u min",
+                     (unsigned)hours, (unsigned)minutes);
+        else
+            snprintf(buf, buf_size, "%u h", (unsigned)hours);
+    }
+    else if (seconds >= 60)
+    {
+        uint32_t minutes = seconds / 60;
+        uint32_t remainder = seconds % 60;
+        if (remainder != 0)
+            snprintf(buf, buf_size, "%u min %u s",
+                     (unsigned)minutes, (unsigned)remainder);
+        else
+            snprintf(buf, buf_size, "%u min", (unsigned)minutes);
+    }
+    else
+    {
+        snprintf(buf, buf_size, "%u s", (unsigned)seconds);
+    }
+}
 static char *changes_not_saved_status = RRC_CON_ANSI_BG_BRIGHT_RED "Error saving changes." RRC_CON_ANSI_CLR;
 
 static char *my_stuff_label = "My Stuff";
@@ -158,7 +190,7 @@ static bool prompt_save_unsaved_changes(void *xfb, const struct settings_entry *
 /*
  * Blocks until the user presses HOME, A, or B, while still servicing
  * shutdown requests. Used to let the user dismiss a test-result screen
- * (UPnP Status / Ping Test / NAT Test) that stays on screen until
+ * (Port Mapping Status / Ping Test / NAT Test) that stays on screen until
  * acknowledged. Previously this loop was copy-pasted at all three call
  * sites; now there is a single place to change if the dismiss buttons
  * ever need to change.
@@ -191,7 +223,7 @@ static void rrc_extras_display(void *xfb)
     const char *entries[] = {
         "Perform NAT Test (Experimental; may take up to 50 seconds)",
         "Ping Test",
-        "UPnP Status",
+        "Port Mapping Status",
         "Server Status",
         "Back"
     };
@@ -274,8 +306,9 @@ printf("\n");
                 if (selected_idx == 2)
                 {
                     uint16_t private_port = 0;
-                    bool upnp_ok =
-                        rr_upnp_prepare_mkwii_mapping(&private_port);
+                    rr_mapping_method_t mapping_method = RR_MAPPING_NONE;
+                    bool mapping_ok = rr_port_mapping_prepare_mkwii(
+                        &private_port, &mapping_method);
 
                     rrc_con_clear(true);
 
@@ -286,55 +319,169 @@ printf("\n");
                         rrc_con_clear_line(row);
                     }
 
-                    rrc_con_cursor_seek_to(0, 26);
+                    rrc_con_print_text_centered(0, "Port Mapping Status");
+                    rrc_con_cursor_seek_to(2, 0);
 
-                    printf("UPnP Status\n\n");
+                    int wrap_width = rrc_con_get_cols() - (RRC_CON_EDGE_PAD * 2);
+                    int pcp_result = rr_port_mapping_last_pcp_result();
 
-                    if (upnp_ok)
+                    if (private_port == 0)
                     {
-                        printf("Private Port: %u\n", (unsigned)private_port);
+                        printf("Private Port: unavailable\n");
+                        printf("Found SERNO: unavailable\n");
+                        printf("\nPrivate port could not be read from the console's NAND settings.\n");
                     }
                     else
                     {
-                        printf("Private Port: unavailable\n");
-                        printf("Note: Private port might be unavailable because UPnP failed.\n");
-                    }
+                        printf("Private Port: %u\n", (unsigned)private_port);
+                        printf("Found SERNO: %lu\n",
+                               (unsigned long)rr_port_mapping_last_serno());
 
-                    printf("UPnP: %s%s%s\n",
-                           upnp_ok ? RRC_CON_ANSI_FG_BRIGHT_GREEN : RRC_CON_ANSI_FG_BRIGHT_RED,
-                           upnp_ok ? "SUCCESS" : "FAILED",
-                           RRC_CON_ANSI_CLR);
-
-                    if (!upnp_ok)
-                    {
-                        const rr_upnp_error_info_t *upnp_error = rr_upnp_last_error();
-                        int wrap_width = rrc_con_get_cols() - (RRC_CON_EDGE_PAD * 2);
-
-                        printf("\n");
-
-                        if (upnp_error && upnp_error->code > 0)
+                        if (mapping_ok)
                         {
-                            printf("Error Code: %d\n", upnp_error->code);
-                            printf("Error: %s%s%s\n",
-                                   RRC_CON_ANSI_FG_BRIGHT_YELLOW,
-                                   upnp_error->name,
-                                   RRC_CON_ANSI_CLR);
+                            printf("Method: %s\n",
+                                   rr_port_mapping_method_name(mapping_method));
+                            printf("External Port: %u\n",
+                                   (unsigned)rr_port_mapping_last_external_port());
+                        }
+
+                        printf("Port Mapping: %s%s%s\n",
+                               mapping_ok ? RRC_CON_ANSI_FG_BRIGHT_GREEN : RRC_CON_ANSI_FG_BRIGHT_RED,
+                               mapping_ok ? "SUCCESS" : "FAILED",
+                               RRC_CON_ANSI_CLR);
+
+                        /*
+                         * PCP's own status is described exactly once
+                         * here, regardless of which method ended up
+                         * being used. Previously this could print
+                         * twice for the same result (once for "PCP
+                         * succeeded but lifetime too short", again
+                         * inside the overall-failure block below),
+                         * flooding the screen with duplicate text
+                         * about the same underlying PCP result.
+                         */
+                        printf("\nPCP: ");
+
+                        if (pcp_result == 0)
+                        {
+                            printf("%sSUCCESS%s", RRC_CON_ANSI_FG_BRIGHT_GREEN, RRC_CON_ANSI_CLR);
+
+                            if (mapping_method != RR_MAPPING_PCP)
+                            {
+                                char granted[32];
+                                char minimum[32];
+                                format_duration(rr_port_mapping_last_pcp_lifetime(),
+                                                granted, sizeof(granted));
+                                format_duration(rr_port_mapping_min_usable_pcp_lifetime(),
+                                                minimum, sizeof(minimum));
+
+                                printf(", lifetime %s (below the %s minimum needed to rely on it)\n",
+                                       granted, minimum);
+                                printf("UPnP IGD was used instead.\n");
+                                rrc_con_print_wrapped(
+                                    "Some routers, such as OpenWrt-based systems, may allow "
+                                    "longer PCP lease durations to be configured in their "
+                                    "settings.",
+                                    wrap_width);
+                            }
+                            else
+                            {
+                                printf("\n");
+                            }
+                        }
+                        else if (pcp_result > 0)
+                        {
+                            const rr_pcp_error_info_t *pcp_error =
+                                rr_port_mapping_last_pcp_error();
+
+                            printf("%sFAILED%s (code %d)",
+                                   RRC_CON_ANSI_FG_BRIGHT_RED,
+                                   RRC_CON_ANSI_CLR,
+                                   pcp_result);
+
+                            if (pcp_error)
+                            {
+                                printf(" - %s%s%s",
+                                       RRC_CON_ANSI_FG_BRIGHT_YELLOW,
+                                       pcp_error->name,
+                                       RRC_CON_ANSI_CLR);
+                            }
                             printf("\n");
-                            rrc_con_print_wrapped(upnp_error->description, wrap_width);
-                            printf("\nSolution:\n");
-                            rrc_con_print_wrapped(upnp_error->solution, wrap_width);
+
+                            if (pcp_error && pcp_error->description[0] != '\0')
+                            {
+                                rrc_con_print_wrapped(pcp_error->description, wrap_width);
+                            }
                         }
                         else
                         {
-                            printf("No router error code was returned.\n");
+                            printf("%sNO RESPONSE%s\n",
+                                   RRC_CON_ANSI_FG_BRIGHT_RED,
+                                   RRC_CON_ANSI_CLR);
 
-                            if (upnp_error && upnp_error->description[0])
-                                rrc_con_print_wrapped(upnp_error->description, wrap_width);
-
-                            if (upnp_error && upnp_error->solution[0])
+                            const char *reason = rr_port_mapping_last_pcp_failure_reason();
+                            if (reason && reason[0] != '\0')
                             {
-                                printf("\nSolution:\n");
-                                rrc_con_print_wrapped(upnp_error->solution, wrap_width);
+                                printf("(%s)\n", reason);
+                            }
+                        }
+
+                        /*
+                         * UPnP's status is only relevant to show when
+                         * it's the method that actually decided the
+                         * outcome - i.e. whenever PCP alone didn't
+                         * already provide a full, usable mapping.
+                         */
+                        if (mapping_method != RR_MAPPING_PCP)
+                        {
+                            const rr_upnp_error_info_t *upnp_error = rr_upnp_last_error();
+
+                            printf("\nUPnP IGD: ");
+
+                            if (mapping_ok)
+                            {
+                                printf("%sSUCCESS%s\n",
+                                       RRC_CON_ANSI_FG_BRIGHT_GREEN,
+                                       RRC_CON_ANSI_CLR);
+
+                                uint32_t upnp_lease = 0;
+                                if (rr_port_mapping_last_upnp_lease(&upnp_lease))
+                                {
+                                    if (upnp_lease < rr_port_mapping_min_usable_pcp_lifetime())
+                                    {
+                                        char granted[32];
+                                        format_duration(upnp_lease, granted, sizeof(granted));
+                                        printf("%sWarning:%s router reports a lease of only %s\n",
+                                               RRC_CON_ANSI_FG_BRIGHT_YELLOW,
+                                               RRC_CON_ANSI_CLR,
+                                               granted);
+                                    }
+                                }
+                                else
+                                {
+                                    printf("(lease duration could not be verified)\n");
+                                }
+                            }
+                            else if (upnp_error && upnp_error->code > 0)
+                            {
+                                printf("%sFAILED%s (code %d - %s%s%s)\n",
+                                       RRC_CON_ANSI_FG_BRIGHT_RED,
+                                       RRC_CON_ANSI_CLR,
+                                       upnp_error->code,
+                                       RRC_CON_ANSI_FG_BRIGHT_YELLOW,
+                                       upnp_error->name,
+                                       RRC_CON_ANSI_CLR);
+
+                                if (upnp_error->description[0] != '\0')
+                                {
+                                    rrc_con_print_wrapped(upnp_error->description, wrap_width);
+                                }
+                            }
+                            else
+                            {
+                                printf("%sNO RESPONSE%s\n",
+                                       RRC_CON_ANSI_FG_BRIGHT_RED,
+                                       RRC_CON_ANSI_CLR);
                             }
                         }
                     }

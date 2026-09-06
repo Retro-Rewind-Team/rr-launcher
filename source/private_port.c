@@ -63,9 +63,9 @@ static bool rr_parse_serno(
     return false;
 }
 
-bool rr_get_mkwii_private_port(uint16_t *port)
+bool rr_get_mkwii_private_port_info(uint16_t *port, uint32_t *serno)
 {
-    if (!port)
+    if (!port || !serno)
         return false;
 
     if (ISFS_Initialize() < 0)
@@ -87,12 +87,19 @@ bool rr_get_mkwii_private_port(uint16_t *port)
 
     rr_setting_decrypt(buf);
 
-    uint32_t serno;
+    uint32_t found_serno;
 
-    if (!rr_parse_serno(buf, &serno))
+    if (!rr_parse_serno(buf, &found_serno))
         return false;
 
-    *port = (uint16_t)(22000u + (serno % 1000u));
+    *serno = found_serno;
+    *port = (uint16_t)(22000u + (found_serno % 1000u));
 
     return true;
+}
+
+bool rr_get_mkwii_private_port(uint16_t *port)
+{
+    uint32_t serno;
+    return rr_get_mkwii_private_port_info(port, &serno);
 }

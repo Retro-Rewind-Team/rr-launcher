@@ -55,7 +55,9 @@
 #include "crash.h"
 #include "ephfile.h"
 #include "upnp.h"
+#include "port_mapping.h"
 #include "server_status.h"
+#include "audio_player.h"
 
 /* 100ms */
 #define DISKCHECK_DELAY 100000
@@ -94,6 +96,13 @@ int main(int argc, char **argv)
     struct rrc_result sdinit_res = rrc_sd_init();
     rrc_result_error_check_error_fatal(sdinit_res);
 
+    // Start background channel music (if a ChannelMusic folder with a
+    // .wav/.mp3 file exists) as early as possible, so it plays
+    // through the rest of boot too - including the update check further
+    // below, which can block for a long time. Does nothing if there's
+    // no music folder/file; never blocks or fails boot either way.
+    rrc_music_start();
+
     errno = 0;
 
     rrc_con_update("Initialise controllers", 0);
@@ -123,6 +132,7 @@ int main(int argc, char **argv)
         enum rrc_prompt_result result = rrc_prompt_2_options(xfb, lines, 11, "I Accept", "Close Launcher", RRC_PROMPT_RESULT_OK, RRC_PROMPT_RESULT_CANCEL);
         if (result == RRC_PROMPT_RESULT_CANCEL)
         {
+            rrc_music_stop();
             exit(0);
         }
 
@@ -202,6 +212,7 @@ int main(int argc, char **argv)
     res = rrc_disc_loader_await_mkw(xfb, &region);
     if (res == RRC_RES_SHUTDOWN_INTERRUPT)
     {
+        rrc_music_stop();
         exit(0);
     }
 
@@ -254,6 +265,7 @@ int main(int argc, char **argv)
             snprintf(status_message, sizeof(status_message), "%d updates were installed.", update_count);
             char *lines[] = {status_message, "", "The channel will now exit to apply the updates."};
             rrc_prompt_1_option(xfb, lines, 3, "OK");
+            rrc_music_stop();
             exit(0);
         }
     }
@@ -282,6 +294,7 @@ int main(int argc, char **argv)
 
         if (rrc_pad_home_pressed(pad))
         {
+            rrc_music_stop();
             return 0;
         }
         else if (rrc_pad_a_pressed(pad))
@@ -300,6 +313,7 @@ int main(int argc, char **argv)
             case RRC_SETTINGS_LAUNCH:
                 goto interrupt_loop_end;
             case RRC_SETTINGS_EXIT:
+                rrc_music_stop();
                 return 0;
             }
         }
@@ -310,10 +324,12 @@ interrupt_loop_end:
 
     rrc_con_clear(true);
     
-    // adding UPnP indicator at launch screen
-    uint16_t upnp_port = 0;
-    bool upnp_ok = rr_upnp_prepare_mkwii_mapping(&upnp_port);
-    (void)upnp_port;
+    // Prefer PCP for the Mario Kart Wii port mapping and fall back to UPnP.
+    uint16_t mapping_port = 0;
+    rr_mapping_method_t mapping_method = RR_MAPPING_NONE;
+    bool mapping_ok =
+        rr_port_mapping_prepare_mkwii(&mapping_port, &mapping_method);
+    (void)mapping_port;
 
     // Receive the current server status. If the update check above already
     // ran (auto_update on, not loaded from the game, not crashed), it will
@@ -331,17 +347,18 @@ interrupt_loop_end:
     rrc_con_update("Initialise DVD: Read Game DOL", 25);
     rrc_con_cursor_seek_to(rrc_con_get_rows() - 2, RRC_CON_EDGE_PAD);
 
-    printf("UPnP: %s%s%s",
-           upnp_ok ? RRC_CON_ANSI_FG_BRIGHT_GREEN : RRC_CON_ANSI_FG_BRIGHT_RED,
-           upnp_ok ? "SUCCESS" : "FAILED",
-           RRC_CON_ANSI_CLR);
+    printf("Port Mapping: %s%s%s (%s)",
+           mapping_ok ? RRC_CON_ANSI_FG_BRIGHT_GREEN : RRC_CON_ANSI_FG_BRIGHT_RED,
+           mapping_ok ? "SUCCESS" : "FAILED",
+           RRC_CON_ANSI_CLR,
+           rr_port_mapping_method_name(mapping_method));
+           // colorful indicator
 
     if (received_server_message)
     {
         printf("\n Received server message");
         printf("\n You can find it in Extras.");
     }
-           // colorful UPnP indicator
 
     // read dol
     struct rrc_dol *dol = (struct rrc_dol *)0x80901000;
@@ -400,6 +417,7 @@ interrupt_loop_end:
 
     // start shutting down background threads to boot the game
 
+    rrc_music_stop();
     WPAD_Shutdown();
 
     s64 systime_end = rrc_gettime();

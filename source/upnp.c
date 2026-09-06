@@ -3,6 +3,7 @@
 #include <string.h>
 #include <strings.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <unistd.h>
 #include <sys/socket.h>
 #include <sys/select.h>
@@ -451,6 +452,68 @@ bool rr_upnp_delete_udp_mapping(const rr_upnp_device_t *device, uint16_t externa
             "Check the router's UPnP settings and system log.");
 
     return false;
+}
+
+/*
+ * AddPortMapping has no output arguments at all per the IGD spec - a
+ * "200 OK" only means the router accepted a well-formed request, not
+ * that it actually applied the requested lease duration. Some routers
+ * silently cap it internally without any error. GetSpecificPortMappingEntry
+ * is the only way to read back what the router actually stored.
+ *
+ * Not all routers can be trusted here either: some UPnP stacks just
+ * echo back whatever was requested rather than the value they
+ * actually enforce internally, so a "good" result from this isn't an
+ * absolute guarantee - but it's more information than trusting the
+ * AddPortMapping 200 OK alone, and no worse.
+ */
+bool rr_upnp_get_lease_duration(const rr_upnp_device_t *device, uint16_t external_port,
+                                uint32_t *lease_seconds_out)
+{
+    if (!lease_seconds_out)
+        return false;
+
+    *lease_seconds_out = 0;
+
+    if (!device || !device->valid)
+        return false;
+
+    char body[1024];
+    snprintf(body, sizeof(body),
+        "<?xml version=\"1.0\"?>"
+        "<s:Envelope xmlns:s=\"http://schemas.xmlsoap.org/soap/envelope/\" s:encodingStyle=\"http://schemas.xmlsoap.org/soap/encoding/\">"
+        "<s:Body><u:GetSpecificPortMappingEntry xmlns:u=\"%s\">"
+        "<NewRemoteHost></NewRemoteHost><NewExternalPort>%u</NewExternalPort><NewProtocol>UDP</NewProtocol>"
+        "</u:GetSpecificPortMappingEntry></s:Body></s:Envelope>",
+        device->service_type, (unsigned)external_port);
+
+    char response[UPNP_BUF];
+
+    if (!rr_upnp_soap(device, "GetSpecificPortMappingEntry", body, response, sizeof(response)))
+        return false;
+
+    if (strstr(response, " 200 ") == NULL &&
+        strstr(response, "HTTP/1.1 200") == NULL)
+        return false;
+
+    const char *tag = strstr(response, "<NewLeaseDuration>");
+    if (!tag)
+        return false;
+
+    const char *value = strchr(tag, '>');
+    if (!value)
+        return false;
+
+    ++value;
+
+    char *endptr = NULL;
+    unsigned long parsed = strtoul(value, &endptr, 10);
+
+    if (endptr == value)
+        return false;
+
+    *lease_seconds_out = (uint32_t)parsed;
+    return true;
 }
 
 bool rr_upnp_prepare_mkwii_mapping(uint16_t *port_out)
