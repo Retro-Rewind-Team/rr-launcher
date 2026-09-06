@@ -54,6 +54,10 @@
 #include "pad.h"
 #include "crash.h"
 #include "ephfile.h"
+#include "upnp.h"
+#include "port_mapping.h"
+#include "server_status.h"
+#include "audio_player.h"
 
 /* 100ms */
 #define DISKCHECK_DELAY 100000
@@ -75,7 +79,7 @@ int main(int argc, char **argv)
     u32 mem1_hi = RRC_RUNTIME_EXT_DOL_SAFE_START;
     u32 mem2_hi = *(u32 *)0x80003128;
 
-    s64 systime_start = gettime();
+    s64 systime_start = rrc_gettime();
 
     // response codes for various library functions
     int res;
@@ -91,6 +95,13 @@ int main(int argc, char **argv)
     // NOTE: We can't call any kind of printf before initialising libfat
     struct rrc_result sdinit_res = rrc_sd_init();
     rrc_result_error_check_error_fatal(sdinit_res);
+
+    // Start background channel music (if a ChannelMusic folder with a
+    // .wav/.mp3 file exists) as early as possible, so it plays
+    // through the rest of boot too - including the update check further
+    // below, which can block for a long time. Does nothing if there's
+    // no music folder/file; never blocks or fails boot either way.
+    rrc_music_start();
 
     errno = 0;
 
@@ -121,6 +132,7 @@ int main(int argc, char **argv)
         enum rrc_prompt_result result = rrc_prompt_2_options(xfb, lines, 11, "I Accept", "Close Launcher", RRC_PROMPT_RESULT_OK, RRC_PROMPT_RESULT_CANCEL);
         if (result == RRC_PROMPT_RESULT_CANCEL)
         {
+            rrc_music_stop();
             exit(0);
         }
 
@@ -130,15 +142,15 @@ int main(int argc, char **argv)
             rrc_result_error_check_error_normal(err, xfb);
         }
 
-        FILE *afd = fopen("sd:/" RRC_RETRO_REWIND_CHANNEL_DIR "/accept.txt", "w");
-        if (afd == NULL)
+        FILE *wfd = fopen("sd:/" RRC_RETRO_REWIND_CHANNEL_DIR "/accept.txt", "w");
+        if (wfd == NULL)
         {
             struct rrc_result err = rrc_result_create_error_errno(errno, "Failed to create acceptance file. The SD card may be write locked.");
             rrc_result_error_check_error_normal(err, xfb);
         }
         else
         {
-            fclose(afd);
+            fclose(wfd);
         }
 
         first_open = true;
@@ -200,6 +212,7 @@ int main(int argc, char **argv)
     res = rrc_disc_loader_await_mkw(xfb, &region);
     if (res == RRC_RES_SHUTDOWN_INTERRUPT)
     {
+        rrc_music_stop();
         exit(0);
     }
 
@@ -252,9 +265,17 @@ int main(int argc, char **argv)
             snprintf(status_message, sizeof(status_message), "%d updates were installed.", update_count);
             char *lines[] = {status_message, "", "The channel will now exit to apply the updates."};
             rrc_prompt_1_option(xfb, lines, 3, "OK");
+            rrc_music_stop();
             exit(0);
         }
     }
+
+    /*
+     * Server status is fetched further below, right before it's
+     * displayed on the launch screen - fetching it here too was
+     * redundant (an extra full HTTPS round-trip on every boot whose
+     * result was immediately discarded).
+     */
 
 #define INTERRUPT_TIME 5000000 /* 5 seconds */
     rrc_con_clear(true);
@@ -273,6 +294,7 @@ int main(int argc, char **argv)
 
         if (rrc_pad_home_pressed(pad))
         {
+            rrc_music_stop();
             return 0;
         }
         else if (rrc_pad_a_pressed(pad))
@@ -291,6 +313,7 @@ int main(int argc, char **argv)
             case RRC_SETTINGS_LAUNCH:
                 goto interrupt_loop_end;
             case RRC_SETTINGS_EXIT:
+                rrc_music_stop();
                 return 0;
             }
         }
@@ -300,8 +323,42 @@ int main(int argc, char **argv)
 interrupt_loop_end:
 
     rrc_con_clear(true);
+    
+    // Prefer PCP for the Mario Kart Wii port mapping and fall back to UPnP.
+    uint16_t mapping_port = 0;
+    rr_mapping_method_t mapping_method = RR_MAPPING_NONE;
+    bool mapping_ok =
+        rr_port_mapping_prepare_mkwii(&mapping_port, &mapping_method);
+    (void)mapping_port;
+
+    // Receive the current server status. If the update check above already
+    // ran (auto_update on, not loaded from the game, not crashed), it will
+    // have already fetched and cached this - re-fetching here would just be
+    // a second, redundant network round-trip for the same result.
+    bool status_already_attempted =
+        stored_settings.auto_update && !loaded_from_rr && !crashed;
+
+    bool server_status_ok = status_already_attempted
+        ? rr_server_status_is_cached()
+        : rr_server_status_fetch();
+    bool received_server_message =
+    server_status_ok && rr_server_status_has_alert();
 
     rrc_con_update("Initialise DVD: Read Game DOL", 25);
+    rrc_con_cursor_seek_to(rrc_con_get_rows() - 2, RRC_CON_EDGE_PAD);
+
+    printf("Port Mapping: %s%s%s (%s)",
+           mapping_ok ? RRC_CON_ANSI_FG_BRIGHT_GREEN : RRC_CON_ANSI_FG_BRIGHT_RED,
+           mapping_ok ? "SUCCESS" : "FAILED",
+           RRC_CON_ANSI_CLR,
+           rr_port_mapping_method_name(mapping_method));
+           // colorful indicator
+
+    if (received_server_message)
+    {
+        printf("\n Received server message");
+        printf("\n You can find it in Extras.");
+    }
 
     // read dol
     struct rrc_dol *dol = (struct rrc_dol *)0x80901000;
@@ -360,9 +417,10 @@ interrupt_loop_end:
 
     // start shutting down background threads to boot the game
 
+    rrc_music_stop();
     WPAD_Shutdown();
 
-    s64 systime_end = gettime();
+    s64 systime_end = rrc_gettime();
 
     rrc_dbg_printf("time taken: %.3f seconds\n", ((f64)diff_msec(systime_start, systime_end)) / 1000.0);
 

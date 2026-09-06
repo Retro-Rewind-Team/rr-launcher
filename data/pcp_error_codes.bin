@@ -1,0 +1,67 @@
+{
+    "1": {
+        "name": "Unsupported Version",
+        "description": "The router does not support the PCP protocol version this request used.",
+        "solution": "Update the router's firmware if an update is available. UPnP will be used automatically instead."
+    },
+    "2": {
+        "name": "Not Authorized",
+        "description": "The router refused the request. PCP may be disabled, or an administrative policy on the router is blocking this mapping.",
+        "solution": "Check the router's PCP/NAT-PMP settings and make sure PCP is enabled for this device."
+    },
+    "3": {
+        "name": "Malformed Request",
+        "description": "The router could not parse the PCP request that was sent to it.",
+        "solution": "This normally points to a bug rather than a router setting. Please report this along with the PCP result code."
+    },
+    "4": {
+        "name": "Unsupported Opcode",
+        "description": "The router does not support the MAP operation used to request a port mapping.",
+        "solution": "Update the router's firmware if possible. UPnP will be used automatically as a fallback."
+    },
+    "5": {
+        "name": "Unsupported Option",
+        "description": "The router does not support a mandatory option included in the request.",
+        "solution": "This normally points to a router-specific PCP limitation. Please report this along with the PCP result code."
+    },
+    "6": {
+        "name": "Malformed Option",
+        "description": "One of the options in the PCP request was malformed.",
+        "solution": "This normally points to a bug rather than a router setting. Please report this along with the PCP result code."
+    },
+    "7": {
+        "name": "Network Failure",
+        "description": "The router could not create the mapping because of a problem with its own external IP address or network configuration.",
+        "solution": "Check the router's internet/WAN connection status."
+    },
+    "8": {
+        "name": "No Resources",
+        "description": "The router has run out of capacity to create additional port mappings.",
+        "solution": "Try again later, or remove unused port mappings/devices on the router."
+    },
+    "9": {
+        "name": "Unsupported Protocol",
+        "description": "The router does not support mapping the requested protocol.",
+        "solution": "This is unusual for a modern router. UPnP will be used automatically as a fallback."
+    },
+    "10": {
+        "name": "User Exceeded Quota",
+        "description": "This device has reached the maximum number of port mappings the router allows per client.",
+        "solution": "Remove some of this device's existing port mappings on the router, then try again."
+    },
+    "11": {
+        "name": "Cannot Provide External",
+        "description": "The router could not provide the specific external port or address this request needed.",
+        "solution": "This is often temporary. Try again, or check the router's port forwarding settings."
+    },
+    "12": {
+        "name": "Address Mismatch",
+        "description": "The router saw a mismatch between the request's source address and its own recorded external address. This commonly happens behind Carrier-Grade NAT (CGNAT).",
+        "solution": "Your internet provider may be using Carrier-Grade NAT, which can block direct port mappings entirely. Contact your ISP if this keeps happening."
+    },
+    "13": {
+        "name": "Excessive Remote Peers",
+        "description": "The request would have allowed too many remote peers to use the same mapping at once.",
+        "solution": "This shouldn't normally occur for a simple port mapping request. Please report this along with the PCP result code."
+    }
+}
