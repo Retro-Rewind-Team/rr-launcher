@@ -38,6 +38,14 @@ In order to build this project, you need:
 - [DevkitPro](https://devkitpro.org/wiki/Getting_Started), specifically all packages in the `wii-dev`, `ppc-dev` and `ppc-mxml` groups.
 - Additional libraries: libcurl (the `install-libs.sh` script can install them for you)
 
+> **NOTE:**
+>
+> This project currently does not compile under newer versions of devkitPro.
+> We are working on a fix for this, although it is currently partially blocked on issues upstream.
+> Thus, you will need an older version of devkitPro; we tested `20251231`.
+>
+> See issue #79 for more details and a workaround.
+
 This project uses a `Makefile` for building the project: running `make` in the root directory will build the project and produce a `RR-Launcher.dol` file (the main DOL that starts the channel),
 as well as `runtime-ext/runtime-ext-*.dol` files, where \* is all supported region codes. This file is loaded before the game and contains patched DVD functions to load RR code from the SD card.
 
