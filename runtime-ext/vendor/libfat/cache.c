@@ -47,6 +47,7 @@
 #define CACHE_FREE UINT_MAX
 
 #define SECTORS_PER_PAGE 8
+#define DIRECT_READ_SECTORS 64
 
 CACHE* _FAT_cache_constructor (uint8_t *cacheSpace, size_t cacheSize, const DISC_INTERFACE* discInterface, sec_t endOfPartition, unsigned int bytesPerSector) {
 	CACHE* cache;
@@ -151,12 +152,43 @@ static CACHE_ENTRY* _FAT_cache_getPage(CACHE *cache,sec_t sector)
 	return &(cacheEntries[oldUsed]);
 }
 
+/*
+Reads sectors straight into the buffer, leaving the cache to FAT and directory data
+*/
+static bool _FAT_cache_readDirect(CACHE *cache,sec_t sector,sec_t numSectors,uint8_t *dest)
+{
+	unsigned int i;
+	CACHE_ENTRY* cacheEntries = cache->cacheEntries;
+
+	for(i=0;i<cache->numberOfPages;i++) {
+		if(cacheEntries[i].dirty && cacheEntries[i].sector<sector+numSectors && sector<cacheEntries[i].sector+cacheEntries[i].count) {
+			if(!_FAT_disc_writeSectors(cache->disc,cacheEntries[i].sector,cacheEntries[i].count,cacheEntries[i].cache)) return false;
+			cacheEntries[i].dirty = false;
+		}
+	}
+
+	while(numSectors>0) {
+		sec_t secs_to_read = numSectors>DIRECT_READ_SECTORS ? DIRECT_READ_SECTORS : numSectors;
+		if(!_FAT_disc_readSectors(cache->disc,sector,secs_to_read,dest)) return false;
+		dest += secs_to_read*cache->bytesPerSector;
+		sector += secs_to_read;
+		numSectors -= secs_to_read;
+	}
+
+	return true;
+}
+
 bool _FAT_cache_readSectors(CACHE *cache,sec_t sector,sec_t numSectors,void *buffer)
 {
 	sec_t sec;
 	sec_t secs_to_read;
 	CACHE_ENTRY *entry;
 	uint8_t *dest = (uint8_t *)buffer;
+
+	// the SD driver can only read directly into 32 byte aligned buffers
+	if(numSectors>=cache->sectorsPerPage && ((uintptr_t)buffer & 31)==0) {
+		return _FAT_cache_readDirect(cache,sector,numSectors,dest);
+	}
 
 	while(numSectors>0) {
 		entry = _FAT_cache_getPage(cache,sector);
