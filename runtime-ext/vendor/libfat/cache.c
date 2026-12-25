@@ -47,7 +47,7 @@
 #define CACHE_FREE UINT_MAX
 
 #define SECTORS_PER_PAGE 8
-#define DIRECT_READ_SECTORS 128
+#define DIRECT_READ_SECTORS 64
 
 CACHE* _FAT_cache_constructor (uint8_t *cacheSpace, size_t cacheSize, const DISC_INTERFACE* discInterface, sec_t endOfPartition, unsigned int bytesPerSector) {
 	CACHE* cache;
