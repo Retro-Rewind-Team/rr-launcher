@@ -78,6 +78,7 @@ static char *changes_not_saved_status = RRC_CON_ANSI_BG_BRIGHT_RED "Error saving
 static char *my_stuff_label = "My Stuff";
 static char *savegame_label = "Separate savegame";
 static char *autoupdate_label = "Automatic updates";
+static char *launch_configuration_label = "Launch configuration";
 
 static char *perform_updates_label = "Perform updates";
 
@@ -175,6 +176,8 @@ enum rrc_settings_result rrc_settings_display(void *xfb, struct rrc_settingsfile
     int my_stuff_options_count, savegame_options_count;
     const char *autoupdate_options[] = {"Disabled", "Enabled"};
     int autoupdate_option_count = sizeof(autoupdate_options) / sizeof(char *);
+    const char *launch_configuration_options[] = {"Launch after 5 seconds", "Always go to settings", "Silent launch"};
+    int launch_configuation_option_count = sizeof(launch_configuration_options) / sizeof(char *);
 
     struct rrc_result r;
     r = xml_find_option_choices(xml_options, xml_top, "My Stuff", &my_stuff_options, &my_stuff_options_count, &stored_settings->my_stuff);
@@ -217,6 +220,12 @@ enum rrc_settings_result rrc_settings_display(void *xfb, struct rrc_settingsfile
          .selected_option = &stored_settings->auto_update,
          .initial_selected_option = stored_settings->auto_update,
          .option_count = autoupdate_option_count},
+        {.type = ENTRY_TYPE_SELECT,
+         .label = launch_configuration_label,
+         .options = launch_configuration_options,
+         .selected_option = &stored_settings->launch_configuration,
+         .initial_selected_option = stored_settings->launch_configuration,
+         .option_count = launch_configuation_option_count},
 
         {.type = ENTRY_TYPE_BUTTON, .label = save_label, .margin_top = 1},
 

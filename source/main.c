@@ -275,12 +275,8 @@ int main(int argc, char **argv)
         {
             return 0;
         }
-        else if (rrc_pad_a_pressed(pad))
-        {
-            break;
-        }
-        // Only allow auto launch if this is a successful first boot
-        else if (rrc_pad_b_pressed(pad) || first_open || loaded_from_rr || crashed)
+        else if (rrc_pad_b_pressed(pad) || first_open || loaded_from_rr || crashed 
+        || stored_settings.launch_configuration == RRC_SETTINGSFILE_LAUNCH_CONFIGURATION_ALWAYS_SETTINGS) 
         {
             struct rrc_result r;
             int out = rrc_settings_display(xfb, &stored_settings, &r);
@@ -294,6 +290,11 @@ int main(int argc, char **argv)
                 return 0;
             }
         }
+        else if (rrc_pad_a_pressed(pad))
+        {
+            break;
+        }
+        // Only allow auto launch if this is a successful first boot
 
         usleep(RRC_WPAD_LOOP_TIMEOUT);
     }
