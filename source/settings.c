@@ -424,6 +424,20 @@ enum rrc_settings_result rrc_settings_display(void *xfb, struct rrc_settingsfile
                 }
                 else if (entry->label == save_label)
                 {
+                    if(stored_settings->launch_configuration == RRC_SETTINGSFILE_LAUNCH_CONFIGURATION_SILENT_LAUNCH) 
+                    {
+                        char *lines[] = {
+                            "Hey!",
+                            "",
+                            "Silent launch speeds up boot by booting immediately",
+                            "and not showing output on boot.",
+                            "",
+                            "To access the settings menu with silent launch", 
+                            "enabled hold B on channel launch."};
+                        
+                        rrc_prompt_1_option(xfb, lines, 7, "Ok");
+                    }
+
                     // We'll set a status message in either ok/err case, so set up the position here.
                     status_message_row = 11;
                     status_message_col = strlen(cursor_icon) + strlen(save_label) + 3;
