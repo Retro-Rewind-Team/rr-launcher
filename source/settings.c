@@ -424,7 +424,7 @@ enum rrc_settings_result rrc_settings_display(void *xfb, struct rrc_settingsfile
                 }
                 else if (entry->label == save_label)
                 {
-                    if(stored_settings->launch_configuration == RRC_SETTINGSFILE_LAUNCH_CONFIGURATION_SILENT_LAUNCH) 
+                    if (stored_settings->launch_configuration == RRC_SETTINGSFILE_LAUNCH_CONFIGURATION_SILENT_LAUNCH) 
                     {
                         char *lines[] = {
                             "Hey!",
