@@ -155,7 +155,10 @@ void rrc_loader_load(struct rrc_dol *dol, struct rrc_settingsfile *settings, voi
 
     // runtime-ext needs to be loaded before parsing riivo patches, as it writes to a static.
     // All errors that happen here are fatal; we can't boot the game without knowing the patches or having the patched DVD functions.
-    rrc_con_update("Load Runtime Extensions", 70);
+    if (settings->launch_configuration != RRC_SETTINGSFILE_LAUNCH_CONFIGURATION_SILENT_LAUNCH)
+    {
+        rrc_con_update("Load Runtime Extensions", 70);
+    }
     rrc_binary_load_runtime_ext(region);
 
     struct rrc_version *runtime_ext_internal_version = (struct rrc_version *)RRC_RUNTIME_EXT_INTERNAL_VERSION;
@@ -170,19 +173,28 @@ void rrc_loader_load(struct rrc_dol *dol, struct rrc_settingsfile *settings, voi
         return;
     }
 
-    rrc_con_update("Load Patch Information", 80);
+    if (settings->launch_configuration != RRC_SETTINGSFILE_LAUNCH_CONFIGURATION_SILENT_LAUNCH)
+    {
+        rrc_con_update("Load Patch Information", 80);
+    }
     struct parse_riivo_output riivo_out;
     res = rrc_riivo_patch_loader_parse(settings, &mem1_hi, &mem2_hi, dol, &riivo_out);
     rrc_result_error_check_error_fatal(res);
 
-    rrc_con_update("Patch DVD Functions", 85);
+    if (settings->launch_configuration != RRC_SETTINGSFILE_LAUNCH_CONFIGURATION_SILENT_LAUNCH)
+    {
+        rrc_con_update("Patch DVD Functions", 85);
+    }
     patch_dvd_functions(dol, region);
     res = rrc_binary_load_pulsar_loader(dol, riivo_out.loader_pul_dest);
     rrc_result_error_check_error_fatal(res);
 
     rrc_gui_video_fix(region);
 
-    rrc_con_update("Final Preparations", 90);
+    if (settings->launch_configuration != RRC_SETTINGSFILE_LAUNCH_CONFIGURATION_SILENT_LAUNCH)
+    {
+        rrc_con_update("Final Preparations", 90);
+    }
     wiisocket_deinit();
 
     __IOS_ShutdownSubsystems();

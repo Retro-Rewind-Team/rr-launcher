@@ -27,12 +27,16 @@
 #define RRC_SETTINGSFILE_MY_STUFF_DEFAULT 0          /* disabled */
 #define RRC_SETTINGSFILE_SEPARATE_SAVEGAME_DEFAULT 0 /* disabled */
 #define RRC_SETTINGSFILE_AUTOUPDATE_DEFAULT 1        /* enabled */
+#define RRC_SETTINGSFILE_LAUNCHCONFIGURATION_DEFAULT 0 /* wait 5 seconds */
 #define RRC_SETTINGSFILE_PACK_ENABLED_VALUE 1        /* enabled */
 
 #define RRC_SETTINGSFILE_MY_STUFF_CTGP 1
 #define RRC_SETTINGSFILE_MY_STUFF_RR 2
 #define RRC_SETTINGSFILE_MY_STUFF_CTGP_MUSIC 3
 #define RRC_SETTINGSFILE_MY_STUFF_RR_MUSIC 4
+
+#define RRC_SETTINGSFILE_LAUNCH_CONFIGURATION_ALWAYS_SETTINGS 1
+#define RRC_SETTINGSFILE_LAUNCH_CONFIGURATION_SILENT_LAUNCH 2
 
 enum rrc_settingsfile_status
 {
@@ -47,6 +51,7 @@ struct rrc_settingsfile
     u32 my_stuff;
     u32 separate_savegame;
     u32 auto_update;
+    u32 launch_configuration;
 };
 
 /**

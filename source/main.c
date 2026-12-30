@@ -84,7 +84,6 @@ int main(int argc, char **argv)
     // init video, setup console framebuffer
     rrc_gui_xfb_alloc(&xfb, false);
     rrc_gui_display_con(xfb, true);
-    rrc_gui_display_banner(xfb);
 
     init_exception_handlers();
 
@@ -94,11 +93,49 @@ int main(int argc, char **argv)
 
     errno = 0;
 
-    rrc_con_update("Initialise controllers", 0);
     res = PAD_Init();
     RRC_ASSERTEQ(res, 1, "PAD_Init");
     res = WPAD_Init();
     RRC_ASSERTEQ(res, WPAD_ERR_NONE, "WPAD_Init");
+
+    struct rrc_settingsfile stored_settings;
+    struct rrc_result settingsfile_res = rrc_settingsfile_parse(&stored_settings);
+    if (rrc_result_is_error(settingsfile_res))
+    {
+        char *lines[] = {
+            rrc_result_strerror(settingsfile_res),
+            (char *)rrc_result_context(settingsfile_res),
+            "It may be possible to fix this by recreating the file.",
+            "Recreate now?",
+        };
+
+        enum rrc_prompt_result prompt_res = rrc_prompt_yes_no(xfb, lines, 4);
+        rrc_result_free(settingsfile_res);
+
+        if (prompt_res == RRC_PROMPT_RESULT_YES)
+        {
+            settingsfile_res = rrc_settingsfile_create();
+            if (rrc_result_is_error(settingsfile_res))
+            {
+                char *lines[] = {
+                    "Failed to recreate settings file.",
+                    rrc_result_strerror(settingsfile_res),
+                    (char *)rrc_result_context(settingsfile_res),
+                    "Defaults will be used with no changes on the SD card.",
+                };
+                rrc_prompt_1_option(xfb, lines, 4, "OK");
+            }
+            rrc_result_free(settingsfile_res);
+        }
+
+        // `rrc_settingsfile_parse()` always initializes the settingsfile, so even in case of an error here,
+        // it is initialized with defaults and we can continue with that.
+    }
+
+    if (stored_settings.launch_configuration != RRC_SETTINGSFILE_LAUNCH_CONFIGURATION_SILENT_LAUNCH)
+    {
+        rrc_gui_display_banner(xfb);
+    }
 
     bool first_open = false;
 
@@ -148,41 +185,6 @@ int main(int argc, char **argv)
         fclose(afd);
     }
 
-    rrc_con_update("Load settings", 5);
-    struct rrc_settingsfile stored_settings;
-    struct rrc_result settingsfile_res = rrc_settingsfile_parse(&stored_settings);
-    if (rrc_result_is_error(settingsfile_res))
-    {
-        char *lines[] = {
-            rrc_result_strerror(settingsfile_res),
-            (char *)rrc_result_context(settingsfile_res),
-            "It may be possible to fix this by recreating the file.",
-            "Recreate now?",
-        };
-
-        enum rrc_prompt_result prompt_res = rrc_prompt_yes_no(xfb, lines, 4);
-        rrc_result_free(settingsfile_res);
-
-        if (prompt_res == RRC_PROMPT_RESULT_YES)
-        {
-            settingsfile_res = rrc_settingsfile_create();
-            if (rrc_result_is_error(settingsfile_res))
-            {
-                char *lines[] = {
-                    "Failed to recreate settings file.",
-                    rrc_result_strerror(settingsfile_res),
-                    (char *)rrc_result_context(settingsfile_res),
-                    "Defaults will be used with no changes on the SD card.",
-                };
-                rrc_prompt_1_option(xfb, lines, 4, "OK");
-            }
-            rrc_result_free(settingsfile_res);
-        }
-
-        // `rrc_settingsfile_parse()` always initializes the settingsfile, so even in case of an error here,
-        // it is initialized with defaults and we can continue with that.
-    }
-
     bool crashed = false;
     if (rrc_launched_after_crash())
     {
@@ -190,11 +192,17 @@ int main(int argc, char **argv)
         rrc_crash_handle(xfb, &stored_settings);
     }
 
-    rrc_con_update("Initialise DVD", 10);
+    if (stored_settings.launch_configuration != RRC_SETTINGSFILE_LAUNCH_CONFIGURATION_SILENT_LAUNCH)
+    {
+        rrc_con_update("Initialise DVD", 10);
+    }
     int fd = rrc_di_init();
     RRC_ASSERT(fd != 0, "rrc_di_init");
 
-    rrc_con_update("Initialise DVD: Check for Mario Kart Wii", 12);
+    if (stored_settings.launch_configuration != RRC_SETTINGSFILE_LAUNCH_CONFIGURATION_SILENT_LAUNCH)
+    {
+        rrc_con_update("Initialise DVD: Check for Mario Kart Wii", 12);
+    }
     /*  We should load Mario Kart Wii before doing anything else */
     char region;
     res = rrc_disc_loader_await_mkw(xfb, &region);
@@ -207,7 +215,10 @@ int main(int argc, char **argv)
     // This first requires parsing the partition *groups*. Each partition group contains multiple partitions.
     // Data partitions have the id 0.
 
-    rrc_con_update("Initialise DVD: Load Data Partition", 15);
+    if (stored_settings.launch_configuration != RRC_SETTINGSFILE_LAUNCH_CONFIGURATION_SILENT_LAUNCH)
+    {
+        rrc_con_update("Initialise DVD: Load Data Partition", 15);
+    }
     struct rrc_di_part_group part_groups[4] __attribute__((aligned(32)));
     res = rrc_di_unencrypted_read(&part_groups, sizeof(part_groups), RRC_DI_PART_GROUPS_OFFSET >> 2);
     RRC_ASSERTEQ(res, RRC_DI_LIBDI_OK, "rrc_di_unencrypted_read for partition group");
@@ -221,7 +232,10 @@ int main(int argc, char **argv)
     }
     rrc_dbg_printf("data partition found at offset %x\n", data_part_offset << 2);
 
-    rrc_con_update("Initialise DVD: Read Data Partition", 17);
+    if (stored_settings.launch_configuration != RRC_SETTINGSFILE_LAUNCH_CONFIGURATION_SILENT_LAUNCH)
+    {
+        rrc_con_update("Initialise DVD: Read Data Partition", 17);
+    }
 
     res = rrc_di_open_partition(data_part_offset);
     RRC_ASSERTEQ(res, RRC_DI_LIBDI_OK, "rrc_di_open_partition");
@@ -256,10 +270,25 @@ int main(int argc, char **argv)
         }
     }
 
+    bool enter_settings_from_silent_launch = false;
+    if (stored_settings.launch_configuration == RRC_SETTINGSFILE_LAUNCH_CONFIGURATION_SILENT_LAUNCH)
+    {
+        WPAD_ScanPads();
+        PAD_ScanPads();
+        enter_settings_from_silent_launch =
+        (WPAD_ButtonsHeld(0) & RRC_WPAD_B_MASK) ||
+        (PAD_ButtonsHeld(0) & PAD_BUTTON_B);
+    }
+
+    if (stored_settings.launch_configuration == RRC_SETTINGSFILE_LAUNCH_CONFIGURATION_SILENT_LAUNCH && !enter_settings_from_silent_launch)
+    {
+        goto interrupt_loop_end;
+    }
+
 #define INTERRUPT_TIME 5000000 /* 5 seconds */
     rrc_con_clear(true);
 
-    if (!first_open)
+    if (!first_open && stored_settings.launch_configuration == RRC_SETTINGSFILE_LAUNCHCONFIGURATION_DEFAULT)
     {
         rrc_con_print_text_centered(_RRC_ACTION_ROW, "Press A to launch, or press B to load settings.");
         rrc_con_print_text_centered(_RRC_ACTION_ROW + 1, "Auto-launching in 5 seconds...");
@@ -275,12 +304,9 @@ int main(int argc, char **argv)
         {
             return 0;
         }
-        else if (rrc_pad_a_pressed(pad))
-        {
-            break;
-        }
-        // Only allow auto launch if this is a successful first boot
-        else if (rrc_pad_b_pressed(pad) || first_open || loaded_from_rr || crashed)
+        else if (rrc_pad_b_pressed(pad) || first_open || loaded_from_rr || crashed 
+        || stored_settings.launch_configuration == RRC_SETTINGSFILE_LAUNCH_CONFIGURATION_ALWAYS_SETTINGS
+        || enter_settings_from_silent_launch)
         {
             struct rrc_result r;
             int out = rrc_settings_display(xfb, &stored_settings, &r);
@@ -294,14 +320,24 @@ int main(int argc, char **argv)
                 return 0;
             }
         }
+        else if (rrc_pad_a_pressed(pad))
+        {
+            break;
+        }
 
         usleep(RRC_WPAD_LOOP_TIMEOUT);
     }
 interrupt_loop_end:
 
-    rrc_con_clear(true);
+    if (stored_settings.launch_configuration != RRC_SETTINGSFILE_LAUNCH_CONFIGURATION_SILENT_LAUNCH)
+    {
+        rrc_con_clear(true);
+    }
 
-    rrc_con_update("Initialise DVD: Read Game DOL", 25);
+    if (stored_settings.launch_configuration != RRC_SETTINGSFILE_LAUNCH_CONFIGURATION_SILENT_LAUNCH)
+    {
+        rrc_con_update("Initialise DVD: Read Game DOL", 25);
+    }
 
     // read dol
     struct rrc_dol *dol = (struct rrc_dol *)0x80901000;
@@ -331,7 +367,10 @@ interrupt_loop_end:
         RRC_ASSERTEQ(res, RRC_DI_LIBDI_OK, "rrc_di_read section");
     }
 
-    rrc_con_update("Initialise DVD: Read Filesystem Table", 50);
+    if (stored_settings.launch_configuration != RRC_SETTINGSFILE_LAUNCH_CONFIGURATION_SILENT_LAUNCH)
+    {
+        rrc_con_update("Initialise DVD: Read Filesystem Table", 50);
+    }
 
     rrc_dbg_printf("mem1 hi: %x, mem2 hi %x\n", mem1_hi, mem2_hi);
 
@@ -356,7 +395,10 @@ interrupt_loop_end:
     RRC_ASSERTEQ(res, RRC_DI_LIBDI_OK, "rrc_di_read for bi2");
     DCStoreRange(bi2, RRC_BI2_SIZE);
 
-    rrc_con_update("Prepare For Patching", 60);
+    if (stored_settings.launch_configuration != RRC_SETTINGSFILE_LAUNCH_CONFIGURATION_SILENT_LAUNCH)
+    {
+        rrc_con_update("Prepare For Patching", 60);
+    }
 
     // start shutting down background threads to boot the game
 
